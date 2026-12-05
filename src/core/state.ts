@@ -1,12 +1,15 @@
 import { fields, seedRecords } from '../domain/records'
 import { controls } from '../domain/controls'
+import { seedPump } from '../domain/pump'
 import { readState, writeState } from './storage'
 import { evaluate } from '../domain/analysis'
 import { validateFields } from './validation'
-import type { Item, Parameters, Role, Snapshot, State } from './types'
+import type { Item, Parameters, PumpBooking, PumpState, Role, Snapshot, State } from './types'
 
 export function createWorkspace() {
-  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' }
+  let current: State = readState() ?? {
+    items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator', pump: structuredClone(seedPump),
+  }
   const observers = new Set<() => void>()
 
   function commit(next: State) {
@@ -65,6 +68,36 @@ export function createWorkspace() {
       if (current.handoffs.some(handoff => handoff.runId === runId)) return '这份记录已签发。'
       const handoffs = [{ runId, at: new Date().toISOString(), note: note.trim() }, ...current.handoffs]
       return commit({ ...current, handoffs })
+    },
+    book(booking: Omit<PumpBooking, 'id' | 'seq'>) {
+      if (current.role === 'reader') return '访客仅可查看看板，不能提交预约。'
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(booking.requested)) return '请用 HH:MM 填写预约时刻。'
+      if (!Number.isFinite(booking.buckets) || booking.buckets <= 0) return '请填写有效的桶量。'
+      if (!Number.isFinite(booking.rate) || booking.rate <= 0) return '请填写大于 0 的泵速。'
+      const sameZone = current.pump.bookings.some(other => !other.cancelled && other.zone === booking.zone
+        && other.requested === booking.requested)
+      if (sameZone) return '本区这个时点已有预约，请换个时段。'
+      const seq = Math.max(0, ...current.pump.bookings.map(item => item.seq)) + 1
+      const next: PumpBooking = { ...booking, id: crypto.randomUUID(), seq }
+      return commit({ ...current, pump: { ...current.pump, bookings: [...current.pump.bookings, next] } })
+    },
+    cancelBooking(id: string) {
+      if (current.role === 'reader') return '访客仅可查看看板。'
+      return commit({ ...current, pump: {
+        ...current.pump,
+        bookings: current.pump.bookings.map(booking => booking.id === id ? { ...booking, cancelled: true } : booking),
+      } })
+    },
+    updateSignIn(id: string, signIn: PumpBooking['signIn']) {
+      if (current.role === 'reader') return '访客仅可查看看板，不能改签到。'
+      return commit({ ...current, pump: {
+        ...current.pump,
+        bookings: current.pump.bookings.map(booking => booking.id === id ? { ...booking, signIn } : booking),
+      } })
+    },
+    setEvidence(key: 'store' | 'sync', value: PumpState['store'] | PumpState['sync']) {
+      if (current.role !== 'reviewer') return '请切换到复核员确认核实结果。'
+      return commit({ ...current, pump: { ...current.pump, [key]: value } })
     },
   }
 }

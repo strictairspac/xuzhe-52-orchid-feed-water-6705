@@ -16,4 +16,21 @@ export type Parameters = Record<string, InputValue>
 export type Role = 'operator' | 'reviewer' | 'reader'
 export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; result: Result }
 export type Handoff = { runId: string; at: string; note: string }
-export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role }
+
+export type Zone = 'east' | 'west'
+export type BookingStatus = 'signed' | 'no-show' | 'pending'
+export type StoreEvidence = 'unknown' | 'present' | 'absent'
+export type SyncEvidence = 'pending' | 'no-run' | 'ran'
+export type PumpBooking = {
+  id: string
+  zone: Zone
+  requested: string
+  buckets: number
+  rate: number
+  signIn: BookingStatus
+  cancelled: boolean
+  note: string
+  seq: number
+}
+export type PumpState = { bookings: PumpBooking[]; store: StoreEvidence; sync: SyncEvidence }
+export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role; pump: PumpState }
